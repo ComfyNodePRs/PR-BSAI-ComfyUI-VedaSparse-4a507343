@@ -496,8 +496,8 @@ def _h3_attn_call(self, q, k, v, transformer_options,
             and transformer_options.get("optimized_attention_override") is not None):
         _STATS["dense"] += 1
         if params.get("verbose"):
-            logging.info("[BSAI VedaSparse v3.4] 检测到外部 attention override，"
-                         "v3.4 让路 -> dense（官方 Veda 接管）")
+            logging.info("[BSAI VedaSparse v3.4] external attention override detected; "
+                         "v3.4 yielding to dense (official Veda takes over)")
         return dense()
 
     try:
@@ -676,9 +676,9 @@ def _install_h3_attn_patch(diffusion, params):
             patched += 1
     if patched == 0:
         raise RuntimeError(
-            "[BSAI VedaSparse v3.4] 未找到任何 H3 Attention/DiTBlock 模块 "
-            f"({type(diffusion).__name__})；确认是 MiniMax-H3 diffusion model。")
-    logging.info(f"[BSAI VedaSparse v3.4] H3 Attention/Block.forward patched: {patched} 实例")
+            "[BSAI VedaSparse v3.4] No H3 Attention/DiTBlock modules found "
+            f"({type(diffusion).__name__}); confirm this is a MiniMax-H3 diffusion model.")
+    logging.info(f"[BSAI VedaSparse v3.4] H3 Attention/Block.forward patched: {patched} instances")
     return patched
 
 

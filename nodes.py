@@ -80,14 +80,14 @@ def _parse_tiling(preset, custom):
             continue
         nums = [int(x.strip()) for x in part.split(",")]
         if len(nums) != 3:
-            raise ValueError(f"[BSAI VedaSparse] 非法 tiling 配置 '{part}'，"
-                             "应为 'pt,ph,pw'。")
+            raise ValueError(f"[BSAI VedaSparse] Invalid tiling config '{part}', "
+                             "expected 'pt,ph,pw'.")
         pt, ph, pw = nums
         if pt * ph * pw != 64:
-            raise ValueError(f"[BSAI VedaSparse] tiling {nums} 乘积 {pt*ph*pw} != 64")
+            raise ValueError(f"[BSAI VedaSparse] tiling {nums} product {pt*ph*pw} != 64")
         out.append((pt, ph, pw))
     if not out:
-        raise ValueError("[BSAI VedaSparse] custom tiling 为空。")
+        raise ValueError("[BSAI VedaSparse] custom tiling is empty.")
     return tuple(out)
 
 
@@ -96,7 +96,7 @@ def _parse_force_dims(s):
         return None
     nums = [int(x.strip()) for x in s.split(",")]
     if len(nums) != 3 or any(n <= 0 for n in nums):
-        raise ValueError(f"[BSAI VedaSparse] force_dims '{s}' 非法，应为 'T,H,W'。")
+        raise ValueError(f"[BSAI VedaSparse] force_dims '{s}' is invalid, expected 'T,H,W'.")
     return tuple(nums)
 
 
@@ -108,7 +108,7 @@ def _load_scorer(name):
     if path is None:
         path = folder_paths.get_full_path("loras", name)
     if path is None or not os.path.isfile(path):
-        logging.warning(f"[BSAI VedaSparse] 找不到评分器权重 {name}；回退启发评分")
+        logging.warning(f"[BSAI VedaSparse] scorer weights {name} not found; falling back to heuristic scoring")
         return None
     return load_torch_file(path)
 
@@ -127,64 +127,72 @@ class BSAIVedaSparsePatch:
             "model": ("MODEL",),
             "enabled": ("BOOLEAN", {
                 "default": True,
-                "label_on": "启用 Veda 稀疏",
-                "label_off": "直通（不加速）",
-                "tooltip": "关闭时模型原样通过。"}),
+                "label_on": "Enable Veda sparse",
+                "label_off": "Passthrough (no speedup)",
+                "tooltip": "When off, the model passes through unchanged."}),
             "keep_percent": ("FLOAT", {
                 "default": 5.0, "min": 1.0, "max": 100.0, "step": 1.0,
-                "tooltip": "每个 query tile 保留的关键 key tile 百分比。"
-                           "10 = 90% 稀疏（推荐）；5 太激进可能丢结构；"
-                           "20 是保守加速档。"}),
+                "tooltip": "Percentage of key tiles to keep per query tile. "
+                           "10 = 90% sparse (recommended); 5 is too aggressive "
+                           "and may lose structure; 20 is a conservative speed tier."}),
             "head_tiling": (TILING_PRESETS, {
                 "default": TILING_DUAL,
-                "tooltip": "Head-Aware Tiling 预设。head-aware 按头循环 4 种时空分块"
-                           "（论文最优）；balanced 全部头用 (4,4,4)；"
-                           "temporal/spatial 强调时间或空间。"}),
+                "tooltip": "Head-Aware Tiling preset. head-aware cycles through 4 "
+                           "spatiotemporal tilings per head (paper-optimal); balanced "
+                           "uses (4,4,4) for all heads; temporal/spatial emphasize "
+                           "time or space."}),
             "custom_tiling": ("STRING", {
                 "default": "4,4,4;8,4,2;2,4,8;4,8,2",
                 "multiline": False,
-                "tooltip": "head_tiling=custom 时的分块表，分号分隔 'pt,ph,pw'，"
-                           "每个 pt*ph*pw 必须 = 64。"}),
+                "tooltip": "Tiling table when head_tiling=custom, semicolon-separated "
+                           "'pt,ph,pw'; each pt*ph*pw must equal 64."}),
             "tripool_mode": (TRIPOOL_MODES, {
                 "default": TRIPOOL_TRIPLET,
-                "tooltip": "tile 描述符：triplet=Avg⊕Max⊕Min（论文最优）。"}),
+                "tooltip": "Tile descriptor: triplet=Avg+Max+Min (paper-optimal)."}),
             "scorer_weights": (scorers, {
                 "default": "None (heuristic TripPool)",
-                "tooltip": "蒸馏预测器权重（可选）。放入 ComfyUI/models/veda_scorers/。"
-                           "无权重=启发 TripPool 评分。"}),
+                "tooltip": "Distilled predictor weights (optional). Place them in "
+                           "ComfyUI/models/veda_scorers/. No weights = heuristic "
+                           "TripPool scoring."}),
             "aspect": (ASPECTS, {
                 "default": "auto",
-                "tooltip": "生成画幅。auto 时由 H3 注意力自带 pe_index 推几何。"}),
+                "tooltip": "Output aspect ratio. In auto mode, geometry is inferred "
+                           "from the H3 attention pe_index."}),
             "force_dims": ("STRING", {
                 "default": "",
                 "multiline": False,
-                "tooltip": "手动指定 video latent 尺寸 'T,H,W'（可选）。"
-                           "一般留空。"}),
+                "tooltip": "Manually specify video latent dimensions 'T,H,W' "
+                           "(optional). Usually leave empty."}),
             "start_percent": ("FLOAT", {
                 "default": 0.2, "min": 0.0, "max": 1.0, "step": 0.01,
-                "tooltip": "sigma 窗口起点（H3 sigma 从 1.0→0.0 单调下降）。"
-                           "start=0.5 → 前 50% 步 dense 预热（保护初始结构），"
-                           "之后进入稀疏。"}),
+                "tooltip": "Sigma window start (H3 sigma decreases monotonically from "
+                           "1.0 to 0.0). start=0.5 means the first 50% of steps run "
+                           "dense warm-up (to protect initial structure), then switch "
+                           "to sparse."}),
             "end_percent": ("FLOAT", {
                 "default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01,
-                "tooltip": "sigma 窗口终点（progress percent）。end=1.0 → 末尾也稀疏；"
-                           "end=0.95 → 最后 5% 回到 dense 保护细节。"}),
+                "tooltip": "Sigma window end (progress percent). end=1.0 means sparse "
+                           "all the way to the end; end=0.95 means the last 5% "
+                           "returns to dense to protect details."}),
             "min_tokens": ("INT", {
                 "default": 4096, "min": 0, "max": 1000000,
-                "tooltip": "序列 token 数低于此值走 dense（短片加速不明显，"
-                           "且显存余量小时更安全）。默认 8192。"}),
+                "tooltip": "If the sequence has fewer tokens than this, run dense "
+                           "(short videos gain little speedup, and it is safer when "
+                           "VRAM is tight). Default 8192."}),
             "sink_conditioning": (SINK_MODES, {
                 "default": SINK_EXACT,
-                "tooltip": "conditioning 行（text/audio）保持精确。"}),
+                "tooltip": "Keep conditioning rows (text/audio) exact."}),
             "override_priority": (("auto", "veda34", "official"), {
                 "default": "auto",
-                "tooltip": "与外部 attention override（官方 Veda-on-ComfyUI）的协作："
-                           "auto=检测到外部 override 时 v3.4 让路，由官方 Veda 接管"
-                           "（避免双重稀疏）；veda34=强制 v3.4 优先（忽略外部 override）；"
-                           "official=总是让路。三种模式均不冲突、可共存。"}),
+                "tooltip": "Cooperation with external attention overrides (official "
+                           "Veda-on-ComfyUI): auto = v3.4 yields when an external "
+                           "override is detected, letting official Veda take over "
+                           "(avoids double-sparsity); veda34 = force v3.4 priority "
+                           "(ignore external overrides); official = always yield. "
+                           "All three modes are non-conflicting and can coexist."}),
             "verbose": ("BOOLEAN", {
                 "default": False,
-                "tooltip": "输出详细日志。"}),
+                "tooltip": "Print verbose logs."}),
         }}
 
     RETURN_TYPES = ("MODEL",)

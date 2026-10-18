@@ -67,7 +67,7 @@ def _maybe_vendor_official_veda():
         # 官方插件已安装（custom_nodes/Veda-on-ComfyUI 存在）→ 跳过，避免重复注册
         _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         if os.path.isdir(os.path.join(_root, "Veda-on-ComfyUI")):
-            logging.info("[BSAI VedaSparse] 官方 Veda-on-ComfyUI 已安装，跳过 vendored 注册")
+            logging.info("[BSAI VedaSparse] official Veda-on-ComfyUI is installed; skipping vendored registration")
             return
         _parent = os.path.dirname(_vendor)
         if _parent not in _sys.path:
@@ -77,9 +77,9 @@ def _maybe_vendor_official_veda():
         NODE_CLASS_MAPPINGS["VedaSparseAttention"] = _veda_official.VedaSparseAttention
         NODE_DISPLAY_NAME_MAPPINGS["VedaSparseAttention"] = "Veda Sparse Attention (MiniMax H3)"
         _OFFICIAL_VEDA_VENDORED = True
-        logging.info("[BSAI VedaSparse] vendored 官方 VedaSparseAttention 已注册（pull-and-go）")
+        logging.info("[BSAI VedaSparse] vendored official VedaSparseAttention registered (pull-and-go)")
     except Exception as e:  # noqa: BLE001 —— vendored 失败不阻塞本插件
-        logging.warning("[BSAI VedaSparse] vendored 官方 Veda 注册失败（%s）", e)
+        logging.warning("[BSAI VedaSparse] vendored official Veda registration failed (%s)", e)
 
 
 _maybe_vendor_official_veda()
